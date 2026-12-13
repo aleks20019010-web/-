@@ -156,6 +156,8 @@ fun KinoFinRoot(
             LoginScreen(
                 discoveredServers = discoveredServers,
                 authError = authError,
+                isScanning = isScanning,
+                onScanServers = ::scanServers,
                 onLogin = { serverUrl, username, password ->
                     scope.launch {
                         authError = null

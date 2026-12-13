@@ -1,5 +1,6 @@
 package com.kinofin.app.data
 
+import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -9,7 +10,12 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
 import java.util.UUID
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
 
 @Serializable
 data class JellyfinSession(
@@ -52,7 +58,28 @@ private data class ItemsResponse(
 )
 
 class JellyfinApiClient {
-    private val client = OkHttpClient()
+    // Создаем OkHttpClient с поддержкой самоподписанных HTTPS сертификатов и HTTP/1.1 / HTTP/2 проксирования
+    private val client: OkHttpClient = try {
+        val trustAllCerts = arrayOf<TrustManager>(
+            object : X509TrustManager {
+                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+                override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
+            }
+        )
+        val sslContext = SSLContext.getInstance("SSL").apply {
+            init(null, trustAllCerts, SecureRandom())
+        }
+        OkHttpClient.Builder()
+            .sslSocketFactory(sslContext.socketFactory, trustAllCerts[0] as X509TrustManager)
+            .hostnameVerifier { _, _ -> true }
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    } catch (_: Exception) {
+        OkHttpClient()
+    }
+
     private val json = Json { ignoreUnknownKeys = true }
     private val deviceId = UUID.randomUUID().toString()
 
@@ -74,10 +101,14 @@ class JellyfinApiClient {
             .url("$cleanUrl/Users/AuthenticateByName")
             .post(payload)
             .header("X-Emby-Authorization", authHeader())
+            .header("Content-Type", "application/json")
             .build()
 
         client.newCall(req).execute().use { res ->
-            if (!res.isSuccessful) error("Ошибка авторизации: HTTP ${res.code}")
+            if (!res.isSuccessful) {
+                val errorBody = res.body?.string().orEmpty()
+                error("Ошибка авторизации (${res.code}): $errorBody")
+            }
             val body = res.body?.string().orEmpty()
             val parsed = json.decodeFromString<AuthResponse>(body)
             JellyfinSession(
@@ -90,9 +121,6 @@ class JellyfinApiClient {
         }
     }
 
-    /**
-     * Загружает все аудио-треки подряд по всей медиатеке для непрерывного воспроизведения.
-     */
     suspend fun fetchAllTracks(session: JellyfinSession): List<JellyfinTrack> =
         withContext(Dispatchers.IO) {
             val url = "${session.serverUrl}/Users/${session.userId}/Items" +

@@ -1,0 +1,6 @@
+{
+  "name": "KinoFin — Клиент для Jellyfin",
+  "description": "Современный веб-клиент и медиатека для Jellyfin: фильмы, сериалы, музыка, продолжение просмотра и встроенный плеер.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

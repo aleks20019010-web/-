@@ -84,7 +84,7 @@ class JellyfinApiClient {
     private val deviceId = UUID.randomUUID().toString()
 
     private fun authHeader(token: String? = null): String {
-        val base = """MediaBrowser Client="Джеллик", Device="Android/TV", DeviceId="$deviceId", Version="1.0.0""""
+        val base = """MediaBrowser Client="Jellik", Device="Android/TV", DeviceId="$deviceId", Version="1.0.0""""
         return if (token != null) """$base, Token="$token"""" else base
     }
 

@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -110,7 +112,16 @@ fun SettingsScreen(
             }
         }
 
-        // Настройки видеоплеера
+        // Качество видео
+        item {
+            SettingsChoiceCard(
+                title = "Качество видеопотока",
+                options = listOf("direct" to "Оригинал", "1080p" to "1080p", "720p" to "720p", "480p" to "480p"),
+                selected = settings.videoQuality,
+                onSelect = { v -> onUpdateSettings { it.copy(videoQuality = v) } },
+            )
+        }
+
         item {
             SettingsToggleCard(
                 title = "Автозапуск следующей серии",
@@ -143,6 +154,27 @@ fun SettingsScreen(
                 onCheckedChange = { v -> onUpdateSettings { it.copy(gaplessPlayback = v) } },
             )
         }
+
+        // Кроссфейд
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassNeonSurface(16.dp)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Кроссфейд между треками: ${settings.crossfadeSec} сек", color = Color.White, fontWeight = FontWeight.Medium)
+                Slider(
+                    value = settings.crossfadeSec.toFloat(),
+                    onValueChange = { v -> onUpdateSettings { it.copy(crossfadeSec = v.toInt()) } },
+                    valueRange = 0f..8f,
+                    steps = 3,
+                    colors = SliderDefaults.colors(thumbColor = NeonColors.Cyan, activeTrackColor = NeonColors.Cyan),
+                )
+            }
+        }
+
         item {
             SettingsToggleCard(
                 title = "Светлая тема Liquid Wave",
@@ -166,6 +198,43 @@ fun SettingsScreen(
                 checked = settings.autoDiscoverOnStartup,
                 onCheckedChange = { v -> onUpdateSettings { it.copy(autoDiscoverOnStartup = v) } },
             )
+        }
+    }
+}
+
+@Composable
+private fun SettingsChoiceCard(
+    title: String,
+    options: List<Pair<String, String>>,
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glassNeonSurface(16.dp)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(title, color = Color.White, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { (key, label) ->
+                val active = selected == key
+                var focused by remember { mutableStateOf(false) }
+                Button(
+                    onClick = { onSelect(key) },
+                    modifier = Modifier
+                        .glassNeonSurface(10.dp, isFocused = focused || active)
+                        .onFocusChanged { focused = it.isFocused }
+                        .focusable(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (active) NeonColors.Cyan else Color(0x33FFFFFF),
+                        contentColor = if (active) Color(0xFF051017) else Color.White,
+                    ),
+                ) {
+                    Text(label, fontSize = 12.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+                }
+            }
         }
     }
 }

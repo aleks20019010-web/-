@@ -16,11 +16,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Movie
@@ -56,6 +59,7 @@ import com.kinofin.app.player.MusicPlaybackService
 import com.kinofin.app.player.MusicPlayerUiState
 import com.kinofin.app.ui.MusicPlayerScreen
 import com.kinofin.app.ui.SettingsScreen
+import com.kinofin.app.ui.LoginScreen
 import com.kinofin.app.ui.theme.LiquidWaveBackground
 import com.kinofin.app.ui.theme.NeonColors
 import com.kinofin.app.ui.theme.glassNeonSurface
@@ -122,6 +126,7 @@ fun KinoFinRoot(
     val discovery = remember { JellyfinDiscovery(context) }
     var discoveredServers by remember { mutableStateOf<List<DiscoveredJellyfinServer>>(emptyList()) }
     var isScanning by remember { mutableStateOf(false) }
+    var authError by remember { mutableStateOf<String?>(null) }
 
     fun scanServers() {
         scope.launch {
@@ -131,21 +136,42 @@ fun KinoFinRoot(
         }
     }
 
-    LaunchedEffect(appSettings.autoDiscoverOnStartup) {
-        if (appSettings.autoDiscoverOnStartup && session == null) {
-            scanServers()
-        }
+    LaunchedEffect(Unit) {
+        scanServers()
     }
 
     val service = getService()
     val playerState by (service?.uiState?.collectAsState() ?: remember { mutableStateOf(MusicPlayerUiState()) })
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.statusBars)
+    ) {
         if (appSettings.enableShaderBackground) {
             LiquidWaveBackground(isLightTheme = appSettings.isLightTheme)
         }
 
-        if (isTvDevice) {
+        if (session == null) {
+            LoginScreen(
+                discoveredServers = discoveredServers,
+                onLogin = { serverUrl, username, password ->
+                    scope.launch {
+                        authError = null
+                        runCatching {
+                            apiClient.authenticate(serverUrl, username, password)
+                        }.onSuccess { s ->
+                            session = s
+                        }.onFailure { err ->
+                            authError = err.message ?: "Ошибка входа"
+                        }
+                    }
+                },
+                onSelectDiscoveredServer = { srv ->
+                    // Auto-select or prefill
+                },
+            )
+        } else if (isTvDevice) {
             Row(modifier = Modifier.fillMaxSize()) {
                 TvNavigationRail(
                     activeTab = activeTab,

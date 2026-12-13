@@ -36,6 +36,7 @@ import com.kinofin.app.ui.theme.glassNeonSurface
 @Composable
 fun LoginScreen(
     discoveredServers: List<DiscoveredJellyfinServer>,
+    authError: String?,
     onLogin: (serverUrl: String, username: String, pass: String) -> Unit,
     onSelectDiscoveredServer: (DiscoveredJellyfinServer) -> Unit,
 ) {
@@ -74,6 +75,15 @@ fun LoginScreen(
                 color = Color(0xFF9EB0C8),
                 fontSize = 13.sp,
             )
+
+            if (!authError.isNullOrBlank()) {
+                Text(
+                    text = authError,
+                    color = Color(0xFFFF2E63),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
 
             if (discoveredServers.isNotEmpty()) {
                 Text(

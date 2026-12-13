@@ -38,8 +38,12 @@ fun LoginScreen(
     onLogin: (serverUrl: String, username: String, pass: String) -> Unit,
     onSelectDiscoveredServer: (DiscoveredJellyfinServer) -> Unit,
 ) {
-    var serverUrl by remember {
-        mutableStateOf(discoveredServers.firstOrNull()?.address ?: "http://192.168.0.")
+    var serverUrl by remember { mutableStateOf("http://192.168.0.") }
+
+    LaunchedEffect(discoveredServers) {
+        if (discoveredServers.isNotEmpty() && (serverUrl == "http://192.168.0." || serverUrl.isBlank())) {
+            serverUrl = discoveredServers.first().address
+        }
     }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }

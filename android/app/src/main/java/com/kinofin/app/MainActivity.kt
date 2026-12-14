@@ -9,6 +9,7 @@ import android.content.res.Configuration
 import android.os.Bundle
 import android.os.IBinder
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -53,13 +54,18 @@ import com.kinofin.app.data.AppSettings
 import com.kinofin.app.data.DiscoveredJellyfinServer
 import com.kinofin.app.data.JellyfinApiClient
 import com.kinofin.app.data.JellyfinDiscovery
+import com.kinofin.app.data.JellyfinMediaItem
 import com.kinofin.app.data.JellyfinSession
 import com.kinofin.app.data.SettingsRepository
 import com.kinofin.app.player.MusicPlaybackService
 import com.kinofin.app.player.MusicPlayerUiState
+import com.kinofin.app.ui.CatalogTabScreen
+import com.kinofin.app.ui.HomeTabScreen
+import com.kinofin.app.ui.ItemDetailScreen
+import com.kinofin.app.ui.LoginScreen
 import com.kinofin.app.ui.MusicPlayerScreen
 import com.kinofin.app.ui.SettingsScreen
-import com.kinofin.app.ui.LoginScreen
+import com.kinofin.app.ui.VideoPlayerScreen
 import com.kinofin.app.ui.theme.LiquidWaveBackground
 import com.kinofin.app.ui.theme.NeonColors
 import com.kinofin.app.ui.theme.glassNeonSurface
@@ -121,12 +127,16 @@ fun KinoFinRoot(
     val scope = rememberCoroutineScope()
     val appSettings by settingsRepository.settings.collectAsState()
     var activeTab by remember { mutableStateOf(appSettings.startupTab) }
-    var session by remember { mutableStateOf<JellyfinSession?>(null) }
+    var session by remember { mutableStateOf(settingsRepository.loadSession()) }
 
     val discovery = remember { JellyfinDiscovery(context) }
     var discoveredServers by remember { mutableStateOf<List<DiscoveredJellyfinServer>>(emptyList()) }
     var isScanning by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
+
+    var selectedLibrary by remember { mutableStateOf<JellyfinMediaItem?>(null) }
+    var selectedItem by remember { mutableStateOf<JellyfinMediaItem?>(null) }
+    var activeVideo by remember { mutableStateOf<JellyfinMediaItem?>(null) }
 
     fun scanServers() {
         scope.launch {
@@ -137,96 +147,245 @@ fun KinoFinRoot(
     }
 
     LaunchedEffect(Unit) {
-        scanServers()
+        if (appSettings.autoDiscoverOnStartup || session == null) {
+            scanServers()
+        }
+    }
+
+    fun handleOpenItem(item: JellyfinMediaItem) {
+        when (item.type) {
+            "Audio", "MusicAlbum", "MusicArtist" -> {
+                val s = session ?: return
+                scope.launch {
+                    val tracks = if (item.type == "MusicAlbum") {
+                        apiClient.fetchLibraryItems(
+                            session = s,
+                            includeItemTypes = "Audio",
+                            parentId = item.id,
+                            sortBy = "ParentIndexNumber,IndexNumber",
+                        ).map {
+                            com.kinofin.app.data.JellyfinTrack(
+                                id = it.id,
+                                title = it.name,
+                                album = it.album.orEmpty(),
+                                albumId = it.albumId.orEmpty(),
+                                artists = it.artists,
+                                runTimeTicks = it.runTimeTicks ?: 0L,
+                                indexNumber = it.indexNumber ?: 1,
+                            )
+                        }
+                    } else {
+                        apiClient.fetchAllTracks(s)
+                    }
+                    val startIdx = if (item.type == "Audio") {
+                        tracks.indexOfFirst { it.id == item.id }.coerceAtLeast(0)
+                    } else 0
+                    getService()?.playQueue(tracks, startIdx, s, apiClient)
+                    activeTab = "music"
+                }
+            }
+            "CollectionFolder", "UserView" -> {
+                if (item.collectionType == "music") {
+                    activeTab = "music"
+                } else {
+                    selectedLibrary = item
+                }
+            }
+            else -> {
+                selectedItem = item
+            }
+        }
+    }
+
+    fun handlePlayItem(item: JellyfinMediaItem) {
+        val s = session ?: return
+        when (item.type) {
+            "Series" -> {
+                scope.launch {
+                    val episodes = runCatching { apiClient.fetchEpisodes(s, item.id) }.getOrElse { emptyList() }
+                    val target = episodes.firstOrNull { (it.userData?.positionMs ?: 0L) > 0L }
+                        ?: episodes.firstOrNull { it.userData?.played != true }
+                        ?: episodes.firstOrNull()
+                    if (target != null) {
+                        activeVideo = target
+                    } else {
+                        selectedItem = item
+                    }
+                }
+            }
+            "Audio", "MusicAlbum" -> handleOpenItem(item)
+            else -> {
+                activeVideo = item
+            }
+        }
     }
 
     val service = getService()
     val playerState by (service?.uiState?.collectAsState() ?: remember { mutableStateOf(MusicPlayerUiState()) })
+
+    BackHandler(enabled = activeVideo != null || selectedItem != null || selectedLibrary != null) {
+        when {
+            activeVideo != null -> activeVideo = null
+            selectedItem != null -> selectedItem = null
+            selectedLibrary != null -> selectedLibrary = null
+        }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.statusBars)
     ) {
-        if (appSettings.enableShaderBackground) {
+        if (appSettings.enableShaderBackground && activeVideo == null) {
             LiquidWaveBackground(isLightTheme = appSettings.isLightTheme)
         }
 
-        if (session == null) {
-            LoginScreen(
-                discoveredServers = discoveredServers,
-                authError = authError,
-                isScanning = isScanning,
-                onScanServers = ::scanServers,
-                onLogin = { serverUrl, username, password ->
-                    scope.launch {
-                        authError = null
-                        runCatching {
-                            apiClient.authenticate(serverUrl, username, password)
-                        }.onSuccess { s ->
-                            session = s
-                        }.onFailure { err ->
-                            authError = err.message ?: "Ошибка входа"
-                        }
-                    }
-                },
-                onSelectDiscoveredServer = { srv ->
-                    // Auto-select or prefill
-                },
-            )
-        } else if (isTvDevice) {
-            Row(modifier = Modifier.fillMaxSize()) {
-                TvNavigationRail(
-                    activeTab = activeTab,
-                    onSelect = { activeTab = it },
-                )
-                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    MainTabContent(
-                        activeTab = activeTab,
-                        isTvMode = true,
-                        appSettings = appSettings,
-                        discoveredServers = discoveredServers,
-                        isScanning = isScanning,
-                        playerState = playerState,
-                        service = service,
-                        onScanServers = ::scanServers,
-                        onUpdateSettings = settingsRepository::update,
-                        onPlayAll = {
-                            val s = session ?: return@MainTabContent
-                            scope.launch {
-                                val tracks = apiClient.fetchAllTracks(s)
-                                service?.playQueue(tracks, 0, s, apiClient)
+        val currentSession = session
+        when {
+            currentSession == null -> {
+                LoginScreen(
+                    discoveredServers = discoveredServers,
+                    authError = authError,
+                    isScanning = isScanning,
+                    onScanServers = ::scanServers,
+                    onLogin = { serverUrl, username, password ->
+                        scope.launch {
+                            authError = null
+                            runCatching {
+                                apiClient.authenticate(serverUrl, username, password)
+                            }.onSuccess { s ->
+                                settingsRepository.saveSession(s)
+                                session = s
+                            }.onFailure { err ->
+                                authError = err.message ?: "Ошибка входа"
                             }
+                        }
+                    },
+                    onSelectDiscoveredServer = {},
+                )
+            }
+            activeVideo != null -> {
+                VideoPlayerScreen(
+                    item = activeVideo!!,
+                    session = currentSession,
+                    apiClient = apiClient,
+                    settings = appSettings,
+                    onClose = { activeVideo = null },
+                )
+            }
+            selectedItem != null -> {
+                ItemDetailScreen(
+                    initialItem = selectedItem!!,
+                    session = currentSession,
+                    apiClient = apiClient,
+                    settings = appSettings,
+                    isTvMode = isTvDevice,
+                    onBack = { selectedItem = null },
+                    onPlayMedia = ::handlePlayItem,
+                    onOpenItem = ::handleOpenItem,
+                )
+            }
+            isTvDevice -> {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    TvNavigationRail(
+                        activeTab = activeTab,
+                        onSelect = {
+                            selectedLibrary = null
+                            activeTab = it
                         },
                     )
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                        MainTabContent(
+                            activeTab = activeTab,
+                            selectedLibrary = selectedLibrary,
+                            session = currentSession,
+                            apiClient = apiClient,
+                            isTvMode = true,
+                            appSettings = appSettings,
+                            discoveredServers = discoveredServers,
+                            isScanning = isScanning,
+                            playerState = playerState,
+                            service = service,
+                            onScanServers = ::scanServers,
+                            onUpdateSettings = settingsRepository::update,
+                            onOpenItem = ::handleOpenItem,
+                            onPlayItem = ::handlePlayItem,
+                            onOpenLibrary = { lib ->
+                                if (lib.collectionType == "music") activeTab = "music"
+                                else selectedLibrary = lib
+                            },
+                            onCloseLibrary = { selectedLibrary = null },
+                            onPlayAll = {
+                                scope.launch {
+                                    runCatching { apiClient.fetchAllTracks(currentSession) }
+                                        .onSuccess { tracks ->
+                                            if (tracks.isNotEmpty()) {
+                                                service?.playQueue(tracks, 0, currentSession, apiClient)
+                                            }
+                                        }
+                                }
+                            },
+                            onLogout = {
+                                settingsRepository.clearSession()
+                                selectedLibrary = null
+                                selectedItem = null
+                                activeVideo = null
+                                session = null
+                            },
+                        )
+                    }
                 }
             }
-        } else {
-            Column(modifier = Modifier.fillMaxSize()) {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    MainTabContent(
+            else -> {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        MainTabContent(
+                            activeTab = activeTab,
+                            selectedLibrary = selectedLibrary,
+                            session = currentSession,
+                            apiClient = apiClient,
+                            isTvMode = false,
+                            appSettings = appSettings,
+                            discoveredServers = discoveredServers,
+                            isScanning = isScanning,
+                            playerState = playerState,
+                            service = service,
+                            onScanServers = ::scanServers,
+                            onUpdateSettings = settingsRepository::update,
+                            onOpenItem = ::handleOpenItem,
+                            onPlayItem = ::handlePlayItem,
+                            onOpenLibrary = { lib ->
+                                if (lib.collectionType == "music") activeTab = "music"
+                                else selectedLibrary = lib
+                            },
+                            onCloseLibrary = { selectedLibrary = null },
+                            onPlayAll = {
+                                scope.launch {
+                                    runCatching { apiClient.fetchAllTracks(currentSession) }
+                                        .onSuccess { tracks ->
+                                            if (tracks.isNotEmpty()) {
+                                                service?.playQueue(tracks, 0, currentSession, apiClient)
+                                            }
+                                        }
+                                }
+                            },
+                            onLogout = {
+                                settingsRepository.clearSession()
+                                selectedLibrary = null
+                                selectedItem = null
+                                activeVideo = null
+                                session = null
+                            },
+                        )
+                    }
+                    PhoneGlassBottomBar(
                         activeTab = activeTab,
-                        isTvMode = false,
-                        appSettings = appSettings,
-                        discoveredServers = discoveredServers,
-                        isScanning = isScanning,
-                        playerState = playerState,
-                        service = service,
-                        onScanServers = ::scanServers,
-                        onUpdateSettings = settingsRepository::update,
-                        onPlayAll = {
-                            val s = session ?: return@MainTabContent
-                            scope.launch {
-                                val tracks = apiClient.fetchAllTracks(s)
-                                service?.playQueue(tracks, 0, s, apiClient)
-                            }
+                        onSelect = {
+                            selectedLibrary = null
+                            activeTab = it
                         },
                     )
                 }
-                PhoneGlassBottomBar(
-                    activeTab = activeTab,
-                    onSelect = { activeTab = it },
-                )
             }
         }
     }
@@ -235,6 +394,9 @@ fun KinoFinRoot(
 @Composable
 private fun MainTabContent(
     activeTab: String,
+    selectedLibrary: JellyfinMediaItem?,
+    session: JellyfinSession,
+    apiClient: JellyfinApiClient,
     isTvMode: Boolean,
     appSettings: AppSettings,
     discoveredServers: List<DiscoveredJellyfinServer>,
@@ -243,9 +405,61 @@ private fun MainTabContent(
     service: MusicPlaybackService?,
     onScanServers: () -> Unit,
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
+    onOpenItem: (JellyfinMediaItem) -> Unit,
+    onPlayItem: (JellyfinMediaItem) -> Unit,
+    onOpenLibrary: (JellyfinMediaItem) -> Unit,
+    onCloseLibrary: () -> Unit,
     onPlayAll: () -> Unit,
+    onLogout: () -> Unit,
 ) {
+    if (selectedLibrary != null && activeTab == "home") {
+        val types = when (selectedLibrary.collectionType) {
+            "movies" -> "Movie"
+            "tvshows" -> "Series"
+            else -> "Movie,Series,Video,BoxSet"
+        }
+        CatalogTabScreen(
+            title = selectedLibrary.name,
+            includeItemTypes = types,
+            parentId = selectedLibrary.id,
+            session = session,
+            apiClient = apiClient,
+            settings = appSettings,
+            isTvMode = isTvMode,
+            onBackToAll = onCloseLibrary,
+            onOpenItem = onOpenItem,
+        )
+        return
+    }
+
     when (activeTab) {
+        "home" -> HomeTabScreen(
+            session = session,
+            apiClient = apiClient,
+            settings = appSettings,
+            isTvMode = isTvMode,
+            onOpenItem = onOpenItem,
+            onPlayItem = onPlayItem,
+            onOpenLibrary = onOpenLibrary,
+        )
+        "movies" -> CatalogTabScreen(
+            title = "Фильмы",
+            includeItemTypes = "Movie",
+            session = session,
+            apiClient = apiClient,
+            settings = appSettings,
+            isTvMode = isTvMode,
+            onOpenItem = onOpenItem,
+        )
+        "series" -> CatalogTabScreen(
+            title = "Сериалы",
+            includeItemTypes = "Series",
+            session = session,
+            apiClient = apiClient,
+            settings = appSettings,
+            isTvMode = isTvMode,
+            onOpenItem = onOpenItem,
+        )
         "music" -> MusicPlayerScreen(
             state = playerState,
             isTvMode = isTvMode,
@@ -272,14 +486,8 @@ private fun MainTabContent(
             onScanServers = onScanServers,
             onSelectDiscoveredServer = { _ -> },
             onUpdateSettings = onUpdateSettings,
+            onLogout = onLogout,
         )
-        else -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text(
-                text = "Джеллик · Раздел «$activeTab» (Найдено серверов: ${discoveredServers.size})",
-                color = Color.White,
-                fontSize = 18.sp,
-            )
-        }
     }
 }
 

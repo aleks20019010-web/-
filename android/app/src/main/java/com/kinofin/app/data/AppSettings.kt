@@ -100,4 +100,38 @@ class SettingsRepository(context: Context) {
             putBoolean("preferHttps", next.preferHttps)
         }.apply()
     }
+
+    fun saveSession(session: JellyfinSession) {
+        prefs.edit()
+            .putString("session_serverUrl", session.serverUrl)
+            .putString("session_serverName", session.serverName)
+            .putString("session_userId", session.userId)
+            .putString("session_username", session.username)
+            .putString("session_accessToken", session.accessToken)
+            .apply()
+    }
+
+    fun loadSession(): JellyfinSession? {
+        val url = prefs.getString("session_serverUrl", null) ?: return null
+        val userId = prefs.getString("session_userId", null) ?: return null
+        val token = prefs.getString("session_accessToken", null) ?: return null
+        if (url.isBlank() || userId.isBlank() || token.isBlank()) return null
+        return JellyfinSession(
+            serverUrl = url,
+            serverName = prefs.getString("session_serverName", "Jellyfin") ?: "Jellyfin",
+            userId = userId,
+            username = prefs.getString("session_username", "") ?: "",
+            accessToken = token,
+        )
+    }
+
+    fun clearSession() {
+        prefs.edit()
+            .remove("session_serverUrl")
+            .remove("session_serverName")
+            .remove("session_userId")
+            .remove("session_username")
+            .remove("session_accessToken")
+            .apply()
+    }
 }

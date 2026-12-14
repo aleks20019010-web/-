@@ -42,6 +42,7 @@ fun SettingsScreen(
     onScanServers: () -> Unit,
     onSelectDiscoveredServer: (DiscoveredJellyfinServer) -> Unit,
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
+    onLogout: (() -> Unit)? = null,
 ) {
     val hPad = if (isTvMode) 36.dp else 16.dp
 
@@ -198,6 +199,21 @@ fun SettingsScreen(
                 checked = settings.autoDiscoverOnStartup,
                 onCheckedChange = { v -> onUpdateSettings { it.copy(autoDiscoverOnStartup = v) } },
             )
+        }
+
+        if (onLogout != null) {
+            item {
+                Button(
+                    onClick = onLogout,
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 18.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFFF2E63),
+                        contentColor = Color.White,
+                    ),
+                ) {
+                    Text("Выйти из сервера", fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }

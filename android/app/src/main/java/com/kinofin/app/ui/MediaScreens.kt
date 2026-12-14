@@ -1048,40 +1048,45 @@ private fun LibraryViewTile(
         "music" -> Icons.Rounded.MusicNote
         else -> Icons.Rounded.Folder
     }
-    Box(
+    Column(
         modifier = Modifier
-            .width(154.dp)
-            .height(86.dp)
-            .glassNeonSurface(16.dp, isFocused = focused)
+            .width(156.dp)
+            .glassNeonSurface(14.dp, isFocused = focused)
             .onFocusChanged { focused = it.isFocused }
             .focusable()
-            .clickable { onClick() },
+            .clickable { onClick() }
+            .padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        AsyncImage(
-            model = apiClient.buildPrimaryImageUrl(session, library, 400),
-            imageLoader = imageLoader,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)),
-        )
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0x99060B16))
-        )
-        Row(
-            modifier = Modifier.align(Alignment.CenterStart).padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF101726)),
         ) {
-            Icon(icon, contentDescription = null, tint = NeonColors.Cyan, modifier = Modifier.size(20.dp))
+            AsyncImage(
+                model = apiClient.buildPrimaryImageUrl(session, library, 460),
+                imageLoader = imageLoader,
+                contentDescription = library.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = NeonColors.Cyan, modifier = Modifier.size(14.dp))
             Text(
                 text = library.name,
                 color = Color.White,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
-                maxLines = 2,
+                fontSize = 12.sp,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }

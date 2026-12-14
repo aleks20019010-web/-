@@ -234,7 +234,10 @@ fun KinoFinRoot(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.statusBars)
+            .then(
+                if (activeVideo == null) Modifier.windowInsetsPadding(WindowInsets.statusBars)
+                else Modifier
+            )
     ) {
         if (appSettings.enableShaderBackground && activeVideo == null) {
             LiquidWaveBackground(isLightTheme = appSettings.isLightTheme)
